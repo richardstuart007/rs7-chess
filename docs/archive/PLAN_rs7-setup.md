@@ -64,7 +64,7 @@ Old project: `chess` → `rs7-chess`. Old local databases: `local_chess`, `local
   git status --short
 - [x] Manual SQL from earlier steps confirmed as run (the two CREATE DATABASE statements in step 4: confirmed by the user 2026-12-08)
 - [x] `#commit`: type-check and build, patch version bump, first commit (`git add -A`), push, then this plan moved to docs/archive and that move committed and pushed
-- [ ] Check the commit is on GitHub:
+- [x] Check the commit is on GitHub (ab73a34 pushed, main tracking origin/main):
   git log --oneline -3
   git status -sb
 
