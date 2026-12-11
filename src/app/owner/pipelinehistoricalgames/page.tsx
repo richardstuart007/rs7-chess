@@ -10,7 +10,7 @@
 //    global, unfiltered steps unchanged — see /owner/pipelinemastergames).
 //==================================================================================================
 
-import { useState, useEffect, Fragment } from 'react'
+import { useState, useEffect, useRef, Fragment } from 'react'
 import MyBox from 'rs7-shared/MyBox'
 import { MyButton } from 'rs7-shared/MyButton'
 import { MyHelp } from 'rs7-shared/MyHelp'
@@ -62,6 +62,10 @@ export default function PipelineHistoricalGamesPage() {
   // ── Upload target ───────────────────────────────────────────────────────────
   const [collection, setCollection] = useState('')
   const [files, setFiles] = useState<FileList | null>(null)
+  //
+  //  Hidden native file input, opened by the "Choose PGN file(s)" MyButton
+  //
+  const filesInputRef = useRef<HTMLInputElement>(null)
 
   // ── Status ──────────────────────────────────────────────────────────────────
   const [sUpload, setSUpload] = useState<{ staged: number; decon: number } | null>(null)
@@ -276,6 +280,18 @@ export default function PipelineHistoricalGamesPage() {
     setRunAllRunning(false)
   }
 
+  //----------------------------------------------------------------------------------------------
+  //  handleChooseFiles — opens the hidden PGN file input's picker
+  //----------------------------------------------------------------------------------------------
+  function handleChooseFiles() {
+    filesInputRef.current?.click()
+  }
+
+  //
+  //  Chosen file name(s), shown next to the Choose button
+  //
+  const fileNames = files && files.length > 0 ? Array.from(files).map(f => f.name).join(', ') : 'No file chosen'
+
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
     <div className='space-y-4 relative'>
@@ -294,14 +310,17 @@ export default function PipelineHistoricalGamesPage() {
           overrideClass='w-72 h-6 md:h-6'
         />
         <label htmlFor='historical-files' className='font-bold text-xs whitespace-nowrap'>PGN File(s)</label>
+        <MyButton type='button' onClick={handleChooseFiles} overrideClass='h-6 md:h-6 px-1.5 md:px-1.5'>Choose PGN file(s)</MyButton>
         <input
+          ref={filesInputRef}
           id='historical-files'
           type='file'
           accept='.pgn'
           multiple
           onChange={e => setFiles(e.target.files)}
-          className='text-xs'
+          className='hidden'
         />
+        <span className='text-xs text-gray-600'>{fileNames}</span>
       </div>
 
       {/* Jobs summary */}
