@@ -10,10 +10,16 @@
 //    Parameters:
 //      fallback  — path to navigate to if the back stack is empty
 //      label     — button text (default 'Back')
-//      className — override classes (default matches MyBackHomeNav's own link style)
+//      className — override classes, merged over MyButton's defaults (default neutralises
+//                  MyButton's blue button look to match MyBackHomeNav's own link style)
+//
+//  3) CHANGE HISTORY
+//    2026-12-11 — renders rs7-shared MyButton instead of a raw <button>; className is now
+//                 passed as MyButton's overrideClass
 //==================================================================================================
 
 import { useRouter, useSearchParams } from 'next/navigation'
+import { MyButton } from 'rs7-shared/MyButton'
 import { popBackTarget } from '@/src/lib/backNav'
 
 type BackButtonProps = {
@@ -22,17 +28,17 @@ type BackButtonProps = {
   className?: string
 }
 
-export default function BackButton({ fallback, label = 'Back', className = 'text-xs text-gray-500 hover:text-gray-700' }: BackButtonProps) {
+export default function BackButton({ fallback, label = 'Back', className = 'h-auto md:h-auto px-0 md:px-0 text-xs text-gray-500 hover:text-gray-700 bg-transparent hover:bg-transparent rounded-none' }: BackButtonProps) {
   const router = useRouter()
   const searchParams = useSearchParams()
 
   return (
-    <button
+    <MyButton
       type='button'
       onClick={() => router.push(popBackTarget(searchParams, fallback))}
-      className={className}
+      overrideClass={className}
     >
       ← {label}
-    </button>
+    </MyButton>
   )
 }

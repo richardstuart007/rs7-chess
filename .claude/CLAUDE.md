@@ -71,3 +71,28 @@ references), far more complex and, once the both-ply backfill roughly doubled ed
 to run at all (multi-minute stalls even with adequate indexing). Replaced rather than optimized
 further, since the null-out rule was already the documented design intent for this exact
 two-reference-pair problem shape.
+
+## Production
+
+Live since 2026-12-10 (first deployment from this repo: commit `c5e6298`).
+
+- **Vercel project:** `rs7-chess` — https://rs7-chess.vercel.app. Relinked 2026-12-10 from the old
+  repo `richardstuart007/chess` to this one; domain, env vars and crons carried over unchanged.
+  Pushes to the old `chess` repo no longer deploy.
+- **GitHub repo:** `richardstuart007/rs7-chess` (public), production branch `main` — every push to
+  `main` deploys.
+- **Databases (Neon, kept from the old chess app, which still shares them):**
+  - `POSTGRES_URL` — host `ep-cool-grass-atch2jgo-pooler.c-9.us-east-1.aws.neon.tech`, database `neondb` (chess)
+  - `POSTGRES_URL1` — host `ep-flat-silence-avdi23au-pooler.c-11.us-east-1.aws.neon.tech`, database `neondb` (chess masters)
+  - `.env.localprod` points at the same two databases.
+- **Crons:** 9 daily, from `vercel.json` (UTC) — `/api/cron/sync` 03:00,
+  `/api/analysis/build-tree?skipSync=true` 03:20, `/api/analysis/sync-tpos` 03:40,
+  `/api/analysis/purge` 04:00, `/api/analysis/evaluate-positions` 04:20,
+  `/api/analysis/update-cp-change` 04:40, `/api/analysis/build-habits` 05:00,
+  `/api/analysis/evaluate-game-endings` 05:20, `/api/analysis/deepen-popular-positions` 05:40.
+  Only `/api/cron/sync` checks `CRON_SECRET`.
+- **Production env vars:** POSTGRES_URL, POSTGRES_URL1, POSTGRES_DATABASE_LOCATION,
+  NEXT_PUBLIC_APPENV_ISDEV, NEXT_PUBLIC_APPENV_DBHANDLER (`VERCEL_PG` on Vercel),
+  NEXT_PUBLIC_APPENV_LOG_I, NEXT_PUBLIC_APPENV_LOG_D, CRON_SECRET, LICHESS_API_TOKEN.
+  `STOCKFISH_PATH` is local-only (unset on Vercel → WASM engine); `NEXT_PUBLIC_PRIMARY_USERNAME` is
+  read only by the CLI scripts in `lib/` and is not needed in production.
