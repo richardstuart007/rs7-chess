@@ -153,13 +153,14 @@ class StockfishWasm extends StockfishEngineBase {
   private engine: any = null
 
   //----------------------------------------------------------------------------------
-  //  send — passes one UCI command to the WASM engine
+  //  send — passes one UCI command to the WASM engine via processCommand (the
+  //  stockfish 19 package API; 18 used sendCommand, which 19 no longer has)
   //
   //  Params:
   //    cmd — the UCI command
   //----------------------------------------------------------------------------------
   send(cmd: string): void {
-    this.engine.sendCommand(cmd)
+    this.engine.processCommand(cmd)
   }
 
   //----------------------------------------------------------------------------------

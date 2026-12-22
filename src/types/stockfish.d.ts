@@ -1,8 +1,8 @@
 declare module 'stockfish' {
   interface StockfishEngine {
-    sendCommand: (cmd: string) => void
+    processCommand: (cmd: string) => void
     listener?: (line: string) => void
   }
-  function initEngine(enginePath?: string): Promise<StockfishEngine>
+  function initEngine(enginePath?: string): StockfishEngine
   export default initEngine
 }

@@ -1,6 +1,6 @@
 {
   "name": "rs7-chess",
-  "version": "0.1.54",
+  "version": "0.1.55",
   "private": true,
   "scripts": {
     "build": "next build",
@@ -36,7 +36,7 @@
     "recharts": "3.10.1",
     "rs7-shared": "github:richardstuart007/rs7-shared",
     "sax": "1.6.1",
-    "stockfish": "18.0.8",
+    "stockfish": "19.0.2",
     "yauzl": "3.4.0"
   },
   "devDependencies": {

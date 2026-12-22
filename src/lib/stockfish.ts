@@ -150,7 +150,7 @@ export class StockfishEngine {
 
     const result = new Promise<void>((resolve, reject) => {
       try {
-        this.worker = new Worker('/stockfish/stockfish-18-lite-single.js')
+        this.worker = new Worker('/stockfish/stockfish-19-lite-single.js')
 
         this.resolveReady = resolve
 

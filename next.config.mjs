@@ -4,15 +4,13 @@ const config = {
   serverExternalPackages: ['stockfish'],
   outputFileTracingExcludes: {
     '/api/analysis/**': [
-      'node_modules/stockfish/bin/stockfish.wasm',
-      'node_modules/stockfish/bin/stockfish.js',
-      'node_modules/stockfish/bin/stockfish-18.wasm',
-      'node_modules/stockfish/bin/stockfish-18.js',
-      'node_modules/stockfish/bin/stockfish-18-single.wasm',
-      'node_modules/stockfish/bin/stockfish-18-single.js',
-      'node_modules/stockfish/bin/stockfish-18-lite.wasm',
-      'node_modules/stockfish/bin/stockfish-18-lite.js',
-      'node_modules/stockfish/bin/stockfish-18-asm.js'
+      'node_modules/stockfish/bin/stockfish-19.wasm',
+      'node_modules/stockfish/bin/stockfish-19.js',
+      'node_modules/stockfish/bin/stockfish-19-single.wasm',
+      'node_modules/stockfish/bin/stockfish-19-single.js',
+      'node_modules/stockfish/bin/stockfish-19-lite.wasm',
+      'node_modules/stockfish/bin/stockfish-19-lite.js',
+      'node_modules/stockfish/bin/stockfish-19-asm.js'
     ]
   },
   logging: {
