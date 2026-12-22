@@ -30,7 +30,7 @@ rs7-chess moves onto its own production (relink Vercel project rs7-chess to GitH
     - the deployment's source is richardstuart007/rs7-chess, not chess
 - [x] P8) Record it
   - .claude/CLAUDE.md: add a "## Production" section — Vercel project rs7-chess + URL, GitHub repo, the two Neon databases (host + database name, no secrets), 9 crons
-- [ ] P9) #commit
+- [x] P9) #commit
   - STOP: run the secrets check, report it, wait for user to type #commit:
     git check-ignore .env .env.locallocal .env.localprod
     git status --short
