@@ -6,6 +6,13 @@
 //      limit  — max games to process this run (default DEFAULT_BATCH_SIZE_Player)
 //      depth  — Stockfish search depth (default STOCKFISH_DEPTH)
 //      newRun — 'true' to allocate a new pipeline run id instead of joining the current one
+//      engine — 'native' / 'wasm' (optional); native is honoured only in dev with the binary
+//               present, and is the dev default when omitted; production (crons) always runs WASM
+//
+//    Returns: JSON { ok, ...result } — result includes engine (the one used) and engineNote
+//
+//  3) CHANGE HISTORY
+//    2026-12-23 — new optional engine param (dev-only native / WASM switch); engine returned
 //==================================================================================================
 
 import { NextRequest, NextResponse } from 'next/server'
@@ -18,9 +25,10 @@ export async function GET(req: NextRequest) {
   const limit    = Number(searchParams.get('limit')  ?? String(DEFAULT_BATCH_SIZE_Player))
   const depth    = Number(searchParams.get('depth')  ?? String(STOCKFISH_DEPTH))
   const forceNewRun = searchParams.get('newRun') === 'true'
+  const engine   = searchParams.get('engine') ?? undefined
 
   try {
-    const result = await evaluateGameEndings({ limit, depth, forceNewRun })
+    const result = await evaluateGameEndings({ limit, depth, forceNewRun, engine })
     const response = NextResponse.json({ ok: true, ...result })
     return response
   } catch (err: any) {

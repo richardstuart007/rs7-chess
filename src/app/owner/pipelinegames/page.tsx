@@ -13,6 +13,11 @@
 //    apart). Each group is one scheduled/schedulable macro step; its subJobs are the individual
 //    table-writes within it, run together and sharing one pip_run_id. Display schedule times come
 //    from PIPELINE_CRON_SCHEDULE_Player, not a copy hardcoded here.
+//
+//  3) CHANGE HISTORY
+//    2026-12-23 — dev-only Stockfish Engine switch beside Depth / Batch (native by default, WASM
+//                 to copy production); Evaluate Positions / Game Endings / Deepen Popular send it
+//                 as the engine param and their results name the engine used
 //==================================================================================================
 
 import { useState, useEffect, Fragment } from 'react'
@@ -23,11 +28,13 @@ import MySelect from 'rs7-shared/MySelect'
 import { MyHelp } from 'rs7-shared/MyHelp'
 import PipelineHelp from '@/src/ui/analysis/PipelineHelp'
 import { MyHelpStep } from 'rs7-shared/MyHelpStep'
+import { MyToggle } from 'rs7-shared/MyToggle'
 import { getPlayers } from '@/src/lib/actions/players'
+import { getStockfishEngineAvailability } from '@/src/lib/analysis/enrichPositionsStockfish'
 import { runGameSync } from '@/src/lib/actions/sync'
 import { refreshStep1, refreshStep3, refreshTposStatus, refreshStep4, refreshCpChangeStatus, refreshPurgeStatus, refreshHabitsStatus, refreshGameEndingsStatus, refreshDeepenPopularStatus } from '@/src/lib/actions/pipelineStatus'
 import { getPipelineRates, getLatestPipelineRuns, getRecentRunIds } from '@/src/lib/actions/pipelineLog'
-import { DEFAULT_BATCH_SIZE_Player, MIN_REACH_TO_KEEP_Player, PURGE_REACH_GRACE_DAYS_Player, MIN_ANALYSIS_MOVE_Player, HABITS_MIN_REACH_FLOOR_Player, STOCKFISH_DEPTH, PIPELINE_CRON_SCHEDULE_Player, PIPELINE_TYPE_GAMES } from '@/src/lib/constants'
+import { DEFAULT_BATCH_SIZE_Player, MIN_REACH_TO_KEEP_Player, PURGE_REACH_GRACE_DAYS_Player, MIN_ANALYSIS_MOVE_Player, HABITS_MIN_REACH_FLOOR_Player, STOCKFISH_DEPTH, PIPELINE_CRON_SCHEDULE_Player, PIPELINE_TYPE_GAMES, STOCKFISH_ENGINE_NATIVE, STOCKFISH_ENGINE_WASM, StockfishEngineType } from '@/src/lib/constants'
 
 type LatestRun = {
   pip_step:         number
@@ -186,6 +193,13 @@ export default function PipelinePage() {
   // ── Global parameters (shared by all steps) ────────────────────────────────
   const [globalDepth,     setGlobalDepth]     = useState(STOCKFISH_DEPTH)
   const [globalBatchSize, setGlobalBatchSize] = useState(DEFAULT_BATCH_SIZE_Player)
+  //
+  //  Stockfish engine switch (dev only): nativeAllowed comes from the server (dev + binary
+  //  present); useNativeEngine is the toggle, on by default. Production always sends WASM.
+  //
+  const [nativeAllowed,   setNativeAllowed]   = useState(false)
+  const [useNativeEngine, setUseNativeEngine] = useState(true)
+  const engineParam: StockfishEngineType = nativeAllowed && useNativeEngine ? STOCKFISH_ENGINE_NATIVE : STOCKFISH_ENGINE_WASM
 
   // ── Per-step status state ──────────────────────────────────────────────────
   const [s1, setS1] = useState<{ pending: number; allDecon: number } | null>(null)
@@ -310,6 +324,8 @@ export default function PipelinePage() {
     async function load() {
       const ps = await getPlayers()
       setPlayers(ps)
+      const engineAvailability = await getStockfishEngineAvailability()
+      setNativeAllowed(engineAvailability.nativeAllowed)
       setRates(await getPipelineRates())
       const ids = await getRecentRunIds(PIPELINE_TYPE_GAMES)
       setRecentRunIds(ids)
@@ -408,7 +424,7 @@ export default function PipelinePage() {
 
   // ── Step 4: Evaluate Positions ────────────────────────────────────────────
   const [posRunning,     setPosRunning]     = useState(false)
-  const [posResult,      setPosResult]      = useState<{ processed: number; errors: number; remaining: number } | null>(null)
+  const [posResult,      setPosResult]      = useState<{ processed: number; errors: number; remaining: number; engine: StockfishEngineType; engineNote: string } | null>(null)
   const [posError,       setPosError]       = useState('')
 
   //----------------------------------------------------------------------------------------------
@@ -427,6 +443,7 @@ export default function PipelinePage() {
       //
       const params = new URLSearchParams({ depth: String(globalDepth), limit: String(globalBatchSize) })
       if (forceNewRun) params.set('newRun', 'true')
+      params.set('engine', engineParam)
       const res  = await fetch(`/api/analysis/evaluate-positions?${params}`)
       const data = await res.json()
       if (!data.ok) throw new Error(data.error ?? 'Failed')
@@ -532,7 +549,7 @@ export default function PipelinePage() {
 
   // ── Step 8: Evaluate Game Endings ──────────────────────────────────────────
   const [gameEndingsRunning, setGameEndingsRunning] = useState(false)
-  const [gameEndingsResult,  setGameEndingsResult]  = useState<{ processed: number; reused: number; errors: number; remaining: number } | null>(null)
+  const [gameEndingsResult,  setGameEndingsResult]  = useState<{ processed: number; reused: number; errors: number; remaining: number; engine: StockfishEngineType; engineNote: string } | null>(null)
   const [gameEndingsError,   setGameEndingsError]   = useState('')
 
   //----------------------------------------------------------------------------------------------
@@ -548,6 +565,7 @@ export default function PipelinePage() {
     try {
       const params = new URLSearchParams({ depth: String(globalDepth), limit: String(globalBatchSize) })
       if (forceNewRun) params.set('newRun', 'true')
+      params.set('engine', engineParam)
       const res  = await fetch(`/api/analysis/evaluate-game-endings?${params}`)
       const data = await res.json()
       if (!data.ok) throw new Error(data.error ?? 'Failed')
@@ -564,7 +582,7 @@ export default function PipelinePage() {
 
   // ── Step 9: Deepen Popular Positions ────────────────────────────────────────
   const [deepenPopularRunning, setDeepenPopularRunning] = useState(false)
-  const [deepenPopularResult,  setDeepenPopularResult]  = useState<{ processed: number; errors: number; remaining: number } | null>(null)
+  const [deepenPopularResult,  setDeepenPopularResult]  = useState<{ processed: number; errors: number; remaining: number; engine: StockfishEngineType; engineNote: string } | null>(null)
   const [deepenPopularError,   setDeepenPopularError]   = useState('')
 
   //----------------------------------------------------------------------------------------------
@@ -580,6 +598,7 @@ export default function PipelinePage() {
     try {
       const params = new URLSearchParams({ limit: String(globalBatchSize) })
       if (forceNewRun) params.set('newRun', 'true')
+      params.set('engine', engineParam)
       const res  = await fetch(`/api/analysis/deepen-popular-positions?${params}`)
       const data = await res.json()
       if (!data.ok) throw new Error(data.error ?? 'Failed')
@@ -620,6 +639,18 @@ export default function PipelinePage() {
     await doRefreshRuns()
     setRunAllRunning(false)
   }
+
+  //
+  //  Engine switch display values: the toggle shows only where native is allowed (dev with the
+  //  binary); otherwise a fixed note says WASM is in use. Each evaluation step's result names
+  //  the engine it actually ran on.
+  //
+  const showEngineToggle        = nativeAllowed
+  const showEngineWasmOnly      = !nativeAllowed
+  const engineToggleText        = useNativeEngine ? 'Native Stockfish (local)' : 'WASM (as production)'
+  const posEngineText           = posResult ? engineResultText(posResult.engine, posResult.engineNote) : ''
+  const gameEndingsEngineText   = gameEndingsResult ? engineResultText(gameEndingsResult.engine, gameEndingsResult.engineNote) : ''
+  const deepenPopularEngineText = deepenPopularResult ? engineResultText(deepenPopularResult.engine, deepenPopularResult.engineNote) : ''
 
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
@@ -726,6 +757,14 @@ export default function PipelinePage() {
             <MyInputNumeric integerOnly clampOnBlur value={globalBatchSize} min={1} max={1000}
               onChange={v => setGlobalBatchSize(v ?? 50)}
               overrideClass='w-20' />
+            {showEngineToggle && (
+              <>
+                <span className='text-gray-400 font-medium'>Engine</span>
+                <MyToggle inputName='pipeline-native-engine' inputValue={useNativeEngine} onChange={e => setUseNativeEngine(e.target.checked)} />
+                <span className='font-medium text-gray-700'>{engineToggleText}</span>
+              </>
+            )}
+            {showEngineWasmOnly && <span className='text-gray-500'>Stockfish: WASM (as production)</span>}
           </div>
 
           <table className='w-full text-xs'>
@@ -911,7 +950,7 @@ export default function PipelinePage() {
                   <MyHelpStep
                     title='5. Evaluate Positions'
                     input={['tpos_positions — unique FEN positions not yet in tpose_positions_eval, pos_reached > MIN_REACH_TO_KEEP_Player']}
-                    processing="Evaluates each unique board position from the tree with Stockfish, skipping positions with pos_reached <= MIN_REACH_TO_KEEP_Player (they're purge candidates, so evaluating them risks wasted work). Normalises the centipawn score to white's perspective and records the best move. Date-independent — always ordered by pos_reached DESC, so the most commonly reached positions across all history get evaluated first regardless of when they occurred. Run in batches; repeat until remaining = 0. Also runs unattended via its own scheduled cron (/api/analysis/evaluate-positions). Uses the native Stockfish binary on the server (faster than browser WASM, no tab required)."
+                    processing="Evaluates each unique board position from the tree with Stockfish, skipping positions with pos_reached <= MIN_REACH_TO_KEEP_Player (they're purge candidates, so evaluating them risks wasted work). Normalises the centipawn score to white's perspective and records the best move. Date-independent — always ordered by pos_reached DESC, so the most commonly reached positions across all history get evaluated first regardless of when they occurred. Run in batches; repeat until remaining = 0. Also runs unattended via its own scheduled cron (/api/analysis/evaluate-positions). Runs on the server, no browser tab required: production always uses the Stockfish WASM engine; locally the Engine switch above picks the native binary (default, faster) or WASM (as production)."
                     output={['tpose_positions_eval — one row per position: centipawn score (white perspective), best move (UCI notation), search depth']}
                     consumers={[
                       'Habits / Quiz pages — use CP scores and best moves for drill data',
@@ -919,7 +958,7 @@ export default function PipelinePage() {
                   />
                 </td>
                 <td className='py-1 pr-2 text-gray-600'>
-                  {posResult && <span>{n(posResult.processed)} evaluated</span>}
+                  {posResult && <span>{n(posResult.processed)} evaluated — {posEngineText}</span>}
                 </td>
                 <td className='py-1 pr-2'><MyHelp label='SQL' text={SQL_STATUS_4} /></td>
                 <td className='py-1 pr-2'>
@@ -1022,7 +1061,7 @@ export default function PipelinePage() {
                   />
                 </td>
                 <td className='py-1 pr-2 text-gray-600'>
-                  {gameEndingsResult && <span>{n(gameEndingsResult.processed)} evaluated ({n(gameEndingsResult.reused)} reused from tracked positions)</span>}
+                  {gameEndingsResult && <span>{n(gameEndingsResult.processed)} evaluated ({n(gameEndingsResult.reused)} reused from tracked positions) — {gameEndingsEngineText}</span>}
                 </td>
                 <td className='py-1 pr-2'><MyHelp label='SQL' text={SQL_STATUS_GAME_ENDINGS} /></td>
                 <td className='py-1 pr-2'>
@@ -1057,7 +1096,7 @@ export default function PipelinePage() {
                   />
                 </td>
                 <td className='py-1 pr-2 text-gray-600'>
-                  {deepenPopularResult && <span>{n(deepenPopularResult.processed)} deepened</span>}
+                  {deepenPopularResult && <span>{n(deepenPopularResult.processed)} deepened — {deepenPopularEngineText}</span>}
                 </td>
                 <td className='py-1 pr-2'><MyHelp label='SQL' text={SQL_STATUS_DEEPEN_POPULAR} /></td>
                 <td className='py-1 pr-2'>
@@ -1088,6 +1127,22 @@ export default function PipelinePage() {
 
     </div>
   )
+}
+
+//----------------------------------------------------------------------------------
+//  engineResultText — names the Stockfish engine an evaluation step actually ran on
+//
+//  Params:
+//    engine     — the engine returned by the step ('native' / 'wasm')
+//    engineNote — set when native was requested but unavailable, '' otherwise
+//
+//  Returns:
+//    'native (local)' or 'WASM (as production)', plus the note in brackets when set
+//----------------------------------------------------------------------------------
+function engineResultText(engine: StockfishEngineType, engineNote: string): string {
+  const engineName = engine === STOCKFISH_ENGINE_NATIVE ? 'native (local)' : 'WASM (as production)'
+  const text       = engineNote ? `${engineName} (${engineNote})` : engineName
+  return text
 }
 
 //----------------------------------------------------------------------------------

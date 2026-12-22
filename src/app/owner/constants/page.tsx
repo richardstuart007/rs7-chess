@@ -55,6 +55,8 @@ import {
   STOCKFISH_DEEP_ANALYSIS_DEPTH,
   STOCKFISH_DEEP_ANALYSIS_MULTIPV,
   STOCKFISH_DEPTH_INPUT_MAX,
+  STOCKFISH_ENGINE_NATIVE,
+  STOCKFISH_ENGINE_WASM,
   VALUE_DISPLAY_MAX_LENGTH,
   HABITS_BOARD_SIZE_PX,
   POSITION_BOARD_SIZE_PX,
@@ -231,7 +233,9 @@ const CONSTANTS_SECTIONS: ConstantSection[] = [
       { name: 'STOCKFISH_BESTLINE_LENGTH', value: STOCKFISH_BESTLINE_LENGTH, description: "Max number of moves shown in the engine's best-line suggestion.", consumers: ['stockfish.ts: STOCKFISH_DEFAULTS'] },
       { name: 'STOCKFISH_DEEP_ANALYSIS_DEPTH', value: STOCKFISH_DEEP_ANALYSIS_DEPTH, description: 'Search depth used for deep analysis mode.', consumers: ['stockfish.ts: STOCKFISH_DEFAULTS'] },
       { name: 'STOCKFISH_DEEP_ANALYSIS_MULTIPV', value: STOCKFISH_DEEP_ANALYSIS_MULTIPV, description: 'Number of candidate lines (MultiPV) shown in deep analysis mode.', consumers: ['stockfish.ts: STOCKFISH_DEFAULTS'] },
-      { name: 'STOCKFISH_DEPTH_INPUT_MAX', value: STOCKFISH_DEPTH_INPUT_MAX, description: "Maximum value accepted by /analyze's Depth number inputs (Game Analysis and Stockfish panels) — typed values above this clamp down to it.", consumers: ['DepthInput_shared.tsx: DepthInput_shared'] }
+      { name: 'STOCKFISH_DEPTH_INPUT_MAX', value: STOCKFISH_DEPTH_INPUT_MAX, description: "Maximum value accepted by /analyze's Depth number inputs (Game Analysis and Stockfish panels) — typed values above this clamp down to it.", consumers: ['DepthInput_shared.tsx: DepthInput_shared'] },
+      { name: 'STOCKFISH_ENGINE_NATIVE', value: STOCKFISH_ENGINE_NATIVE, description: "Engine choice value for the server-side evaluation steps: the native binary at STOCKFISH_PATH. Only honoured in dev (NEXT_PUBLIC_APPENV_ISDEV true and the binary exists); the default there when no engine is passed. Sent as the 'engine' query param by the Owner Pipeline engine toggle.", consumers: ['enrichPositionsStockfish.ts: resolveStockfishEngine', 'owner/pipelinegames/page.tsx: PipelinePage'] },
+      { name: 'STOCKFISH_ENGINE_WASM', value: STOCKFISH_ENGINE_WASM, description: "Engine choice value for the server-side evaluation steps: the 'stockfish' npm WASM package — what production always runs (crons and live-site buttons). Chosen in dev with the Owner Pipeline toggle off, to copy production.", consumers: ['enrichPositionsStockfish.ts: resolveStockfishEngine', 'owner/pipelinegames/page.tsx: PipelinePage'] }
     ]
   },
   {
@@ -382,7 +386,7 @@ export default function ConstantsPage() {
     {
       heading: 'Application Environment',
       entries: [
-        { name: 'NEXT_PUBLIC_APPENV_ISDEV', value: process.env.NEXT_PUBLIC_APPENV_ISDEV, description: 'Marks this environment as dev; read by the app header/layout.', consumers: ['src/app/layout.tsx'] },
+        { name: 'NEXT_PUBLIC_APPENV_ISDEV', value: process.env.NEXT_PUBLIC_APPENV_ISDEV, description: 'Marks this environment as dev; read by the app header/layout, and required (true) before the server-side evaluation steps may use the native Stockfish binary.', consumers: ['src/app/layout.tsx', 'enrichPositionsStockfish.ts: nativeStockfishPath'] },
         { name: 'NEXT_PUBLIC_APPENV_DBHANDLER', value: process.env.NEXT_PUBLIC_APPENV_DBHANDLER, description: 'Selects the DB connection handler in rs7-shared.', consumers: ['rs7-shared/src/tables/db.ts'] },
         { name: 'NEXT_PUBLIC_APPENV_LOG_I', value: process.env.NEXT_PUBLIC_APPENV_LOG_I, description: 'Enables/disables Info-level logging.', consumers: ['rs7-shared/src/tables/tableGeneric/write_logging.ts'] },
         { name: 'NEXT_PUBLIC_APPENV_LOG_D', value: process.env.NEXT_PUBLIC_APPENV_LOG_D, description: 'Enables/disables Debug-level logging.', consumers: ['rs7-shared/src/tables/tableGeneric/write_logging.ts'] },
@@ -392,7 +396,7 @@ export default function ConstantsPage() {
     {
       heading: 'Stockfish Binary',
       entries: [
-        { name: 'STOCKFISH_PATH', value: process.env.STOCKFISH_PATH, description: 'Filesystem path to the native Stockfish binary used for server-side game/position enrichment.', consumers: ['src/lib/analysis/enrichPositionsStockfish.ts'] }
+        { name: 'STOCKFISH_PATH', value: process.env.STOCKFISH_PATH, description: 'Filesystem path to the native Stockfish binary for the server-side evaluation steps. Dev only: used when NEXT_PUBLIC_APPENV_ISDEV is true, the file exists, and the Owner Pipeline engine toggle is on native (the dev default). Unset in production, which always runs WASM.', consumers: ['enrichPositionsStockfish.ts: nativeStockfishPath'] }
       ]
     },
     {

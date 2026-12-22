@@ -637,9 +637,11 @@ function PoseEvaluationsSection() {
       <h4 className={H4}>Rules/gotchas</h4>
       <ul className={UL}>
         <li>
-          Two separate Stockfish engines depending on environment: the native binary (
-          <Code>STOCKFISH_PATH</Code> set, local dev, multi-threaded) or the WASM package
-          (production/Vercel, the only one that actually runs there, single-threaded so slower).
+          Two separate Stockfish engines: production (Vercel — crons and live-site buttons) always
+          runs the WASM package (single-threaded, so slower). Locally, the Owner Pipeline Engine
+          switch picks the native binary (default, multi-threaded; dev only, needs{' '}
+          <Code>STOCKFISH_PATH</Code> pointing at an installed binary) or WASM, to copy production.
+          Each step&apos;s result names the engine it ran on.
         </li>
         <li>
           Two separate places trigger this evaluation logic: the server batch pipeline (
@@ -845,7 +847,8 @@ function EvaluateGameEndingsSection() {
           Fresh evaluate (Phase 2) - whatever wasn&apos;t reused is evaluated with Stockfish,
           normalized to white&apos;s perspective, spread across{' '}
           <Code>GAME_ENDINGS_CONCURRENCY_Player</Code> concurrent engine instances on the native-binary
-          path (real OS-process parallelism); single-instance on the WASM path (production), since{' '}
+          path (local dev with the Engine switch on native; real OS-process parallelism);
+          single-instance on the WASM path (always in production, or locally with the switch on WASM), since{' '}
           <Code>lite-single</Code> has no worker-thread offload
         </li>
       </ol>

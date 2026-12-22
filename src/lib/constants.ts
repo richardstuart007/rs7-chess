@@ -192,6 +192,15 @@ export const STOCKFISH_DEEP_ANALYSIS_DEPTH = 24
 export const STOCKFISH_DEEP_ANALYSIS_MULTIPV = 3
 export const STOCKFISH_DEPTH_INPUT_MAX = 40
 
+//
+//  Server-side engine choice for the pipeline evaluation steps. Native is only ever used in dev
+//  (NEXT_PUBLIC_APPENV_ISDEV true + STOCKFISH_PATH pointing at a real binary); production always
+//  runs WASM. With no choice given, dev defaults to native and production to WASM.
+//
+export const STOCKFISH_ENGINE_NATIVE = 'native'
+export const STOCKFISH_ENGINE_WASM = 'wasm'
+export type StockfishEngineType = typeof STOCKFISH_ENGINE_NATIVE | typeof STOCKFISH_ENGINE_WASM
+
 //----------------------------------------------------------------------------------
 //  Masters Explorer (Lichess)
 //----------------------------------------------------------------------------------

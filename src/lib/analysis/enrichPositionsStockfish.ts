@@ -1,6 +1,7 @@
 ﻿'use server'
 
 import { spawn } from 'child_process'
+import { existsSync } from 'fs'
 import { createInterface } from 'readline'
 import { Chess } from 'chess.js'
 import { saveEvaluation_shared, upgradePositionEvaluation_shared } from './chessdb_shared'
@@ -8,7 +9,7 @@ import { logPipelineStep } from '../actions/pipelineLog'
 import { write_logging } from 'rs7-shared/write_logging'
 import { table_query } from 'rs7-shared/table_query'
 import { logStart, logEnd } from '../logStep'
-import { MIN_REACH_TO_KEEP_Player, DEFAULT_BATCH_SIZE_Player, GAME_ENDINGS_CONCURRENCY_Player, POSITION_INSERT_CHUNK_SIZE_Player, POPULAR_POSITION_DEPTH_TIERS_Player, PIPELINE_TYPE_GAMES } from '../constants'
+import { MIN_REACH_TO_KEEP_Player, DEFAULT_BATCH_SIZE_Player, GAME_ENDINGS_CONCURRENCY_Player, POSITION_INSERT_CHUNK_SIZE_Player, POPULAR_POSITION_DEPTH_TIERS_Player, PIPELINE_TYPE_GAMES, STOCKFISH_ENGINE_NATIVE, STOCKFISH_ENGINE_WASM, StockfishEngineType } from '../constants'
 import { truncateFen } from '../fen'
 
 //----------------------------------------------------------------------------------
@@ -96,7 +97,8 @@ abstract class StockfishEngineBase {
 
 //----------------------------------------------------------------------------------
 //  StockfishProcess — native binary via child_process, multi-threaded (fast).
-//  Only runs where STOCKFISH_PATH points at an actual installed binary (local dev).
+//  Dev only: used when resolveStockfishEngine picks native (STOCKFISH_PATH points at an
+//  installed binary and the Owner Pipeline engine toggle is on native, the dev default).
 //----------------------------------------------------------------------------------
 class StockfishProcess extends StockfishEngineBase {
   private proc: ReturnType<typeof spawn>
@@ -186,6 +188,73 @@ class StockfishWasm extends StockfishEngineBase {
 }
 
 //----------------------------------------------------------------------------------
+//  nativeStockfishPath — the native binary's path when this environment may use it:
+//  dev only (NEXT_PUBLIC_APPENV_ISDEV true), STOCKFISH_PATH set, and the file exists.
+//  Production never qualifies, so it always runs WASM.
+//
+//  Returns:
+//    the binary path, or '' when native is not allowed here
+//----------------------------------------------------------------------------------
+function nativeStockfishPath(): string {
+  const isDev   = process.env.NEXT_PUBLIC_APPENV_ISDEV === 'true'
+  const binPath = process.env.STOCKFISH_PATH ?? ''
+  const allowed = isDev && binPath !== '' && existsSync(binPath)
+  const path    = allowed ? binPath : ''
+  return path
+}
+
+//----------------------------------------------------------------------------------
+//  resolveStockfishEngine — decides which engine an evaluation step runs on.
+//  Native only when requested (or nothing requested) AND allowed here; WASM otherwise.
+//  No request -> native if allowed (the dev default), else WASM (production / crons).
+//
+//  Params:
+//    requested — 'native', 'wasm', or undefined (the 'engine' query param)
+//
+//  Returns:
+//    engine     — the engine that will actually run
+//    binPath    — the native binary path ('' for WASM)
+//    engineNote — set when native was requested but is unavailable, '' otherwise
+//----------------------------------------------------------------------------------
+function resolveStockfishEngine(requested?: string): { engine: StockfishEngineType; binPath: string; engineNote: string } {
+  const nativePath   = nativeStockfishPath()
+  const wantsNative  = requested !== STOCKFISH_ENGINE_WASM
+  const useNative    = wantsNative && nativePath !== ''
+  const engine: StockfishEngineType = useNative ? STOCKFISH_ENGINE_NATIVE : STOCKFISH_ENGINE_WASM
+  const binPath      = useNative ? nativePath : ''
+  const engineNote   = requested === STOCKFISH_ENGINE_NATIVE && !useNative ? 'native unavailable — ran on WASM' : ''
+  const resolved     = { engine, binPath, engineNote }
+  return resolved
+}
+
+//----------------------------------------------------------------------------------
+//  createStockfishEngine — builds the engine instance for a resolved choice
+//
+//  Params:
+//    binPath — the native binary path, or '' for WASM
+//
+//  Returns:
+//    a StockfishProcess (native) or StockfishWasm instance, not yet initialised
+//----------------------------------------------------------------------------------
+function createStockfishEngine(binPath: string): StockfishEngineBase {
+  const sf: StockfishEngineBase = binPath ? new StockfishProcess(binPath) : new StockfishWasm()
+  return sf
+}
+
+//----------------------------------------------------------------------------------
+//  getStockfishEngineAvailability — tells the Owner Pipeline page whether the native
+//  engine may be offered (dev, binary present); production always gets false
+//
+//  Returns:
+//    nativeAllowed — true when the engine toggle should be shown
+//----------------------------------------------------------------------------------
+export async function getStockfishEngineAvailability(): Promise<{ nativeAllowed: boolean }> {
+  const nativeAllowed = nativeStockfishPath() !== ''
+  const availability  = { nativeAllowed }
+  return availability
+}
+
+//----------------------------------------------------------------------------------
 //  bulkUpdateCpLoss — computes gam_cp_change for tgam_game_positions rows still NULL
 //  whose before/after positions both now have a tpose_positions_eval row. Scoped to
 //  NULL rows only — never re-touches already-computed rows. Decoupled from
@@ -245,34 +314,39 @@ export async function bulkUpdateCpLoss(level: number, forceNewRun?: boolean): Pr
 }
 
 //----------------------------------------------------------------------------------
-//  enrichPositionsStockfish — server-side batch position evaluation. Uses the native
-//  binary when STOCKFISH_PATH is set (local dev), the WASM engine otherwise (production).
-//  Reads tpos_positions (unevaluated), writes tpose_positions_eval.
+//  enrichPositionsStockfish — server-side batch position evaluation, on the engine chosen
+//  by resolveStockfishEngine (production: always WASM; dev: native by default, WASM when
+//  the Owner Pipeline toggle asks for it). Reads tpos_positions (unevaluated), writes
+//  tpose_positions_eval.
 //
 //  Params:
 //    opts.limit — maximum positions to evaluate in this run (optional)
 //    opts.depth — Stockfish search depth (optional)
 //    opts.level — logging level (optional)
 //    opts.forceNewRun — true to allocate a new pipeline run id instead of joining the current run (optional)
+//    opts.engine — 'native' / 'wasm' engine request (optional; see resolveStockfishEngine)
 //
 //  Returns:
 //    processed — positions evaluated
 //    errors — positions that failed
 //    remaining — positions still awaiting evaluation
+//    engine — the engine actually used
+//    engineNote — set when native was requested but unavailable
 //----------------------------------------------------------------------------------
 export async function enrichPositionsStockfish(opts: {
   limit?:    number
   depth?:    number
   level?:    number
   forceNewRun?: boolean
-}): Promise<{ processed: number; errors: number; remaining: number }> {
-  const binPath = process.env.STOCKFISH_PATH ?? ''
+  engine?:   string
+}): Promise<{ processed: number; errors: number; remaining: number; engine: StockfishEngineType; engineNote: string }> {
+  const { engine, binPath, engineNote } = resolveStockfishEngine(opts.engine)
 
   const depth = opts.depth ?? 16
   const limit = opts.limit ?? 50
   const level = opts.level ?? 1
 
-  await logStart('enrichPositionsStockfish', 'evaluatePositionsRoute', `evaluating positions at depth ${depth}`, level)
+  await logStart('enrichPositionsStockfish', 'evaluatePositionsRoute', `evaluating positions at depth ${depth} on ${engine}${engineNote ? ` (${engineNote})` : ''}`, level)
   const t0 = Date.now()
 
   //
@@ -305,7 +379,7 @@ export async function enrichPositionsStockfish(opts: {
       lg_severity: 'E'
     })
     await logEnd('enrichPositionsStockfish', 'evaluatePositionsRoute', 'failed — ' + posRes.error, level)
-    return { processed: 0, errors: 0, remaining: 0 }
+    return { processed: 0, errors: 0, remaining: 0, engine, engineNote }
   }
   const positions: Array<{ posId: number; fen: string; color: string | null }> =
     posRes.data.map((r: any) => ({ posId: Number(r.pos_id), fen: r.pos_fen as string, color: (r.pos_color ?? null) as string | null }))
@@ -324,14 +398,14 @@ export async function enrichPositionsStockfish(opts: {
   if (allFensToEval.length === 0) {
     await logPipelineStep({ step: 5, subStep: 'a', stepName: 'Evaluate Positions', pipelineType: PIPELINE_TYPE_GAMES, inputTable: 'tpos_positions', inputRecs: 0, outputTable: 'tpose_positions_eval', outputRecs: 0, durationMs: Date.now() - t0, forceNewRun: opts.forceNewRun })
     await logEnd('enrichPositionsStockfish', 'evaluatePositionsRoute', '0 processed, 0 errors, 0 remaining', level)
-    return { processed: 0, errors: 0, remaining: 0 }
+    return { processed: 0, errors: 0, remaining: 0, engine, engineNote }
   }
 
   //
-  //  STOCKFISH_PATH set (local dev, real binary installed) -> fast native binary.
-  //  Unset (Vercel/production) -> WASM fallback, the only engine that actually runs there.
+  //  binPath set (dev, native chosen and available) -> fast native binary.
+  //  Empty (production, or WASM chosen in dev) -> WASM, the only engine that runs on Vercel.
   //
-  const sf: StockfishEngineBase = binPath ? new StockfishProcess(binPath) : new StockfishWasm()
+  const sf: StockfishEngineBase = createStockfishEngine(binPath)
   await sf.init()
 
   let processed = 0
@@ -369,7 +443,7 @@ export async function enrichPositionsStockfish(opts: {
   await logPipelineStep({ step: 5, subStep: 'a', stepName: 'Evaluate Positions', pipelineType: PIPELINE_TYPE_GAMES, inputTable: 'tpos_positions', inputRecs: allFensToEval.length, outputTable: 'tpose_positions_eval', outputRecs: processed, durationMs: Date.now() - t0, forceNewRun: opts.forceNewRun })
   const remaining = await countRemainingPositions(level)
   await logEnd('enrichPositionsStockfish', 'evaluatePositionsRoute', `${processed} processed, ${errors} errors, ${remaining} remaining`, level)
-  return { processed, errors, remaining }
+  return { processed, errors, remaining, engine, engineNote }
 }
 
 //----------------------------------------------------------------------------------
@@ -384,23 +458,27 @@ export async function enrichPositionsStockfish(opts: {
 //    opts.limit — maximum positions to deepen in this run (optional)
 //    opts.level — logging level (optional)
 //    opts.forceNewRun — true to allocate a new pipeline run id instead of joining the current run (optional)
+//    opts.engine — 'native' / 'wasm' engine request (optional; see resolveStockfishEngine)
 //
 //  Returns:
 //    processed — positions re-evaluated
 //    errors — positions that failed
 //    remaining — positions still qualifying for a deeper evaluation
+//    engine — the engine actually used
+//    engineNote — set when native was requested but unavailable
 //----------------------------------------------------------------------------------
 export async function deepenPopularPositions(opts: {
   limit?:    number
   level?:    number
   forceNewRun?: boolean
-}): Promise<{ processed: number; errors: number; remaining: number }> {
-  const binPath = process.env.STOCKFISH_PATH ?? ''
+  engine?:   string
+}): Promise<{ processed: number; errors: number; remaining: number; engine: StockfishEngineType; engineNote: string }> {
+  const { engine, binPath, engineNote } = resolveStockfishEngine(opts.engine)
 
   const limit = opts.limit ?? DEFAULT_BATCH_SIZE_Player
   const level = opts.level ?? 1
 
-  await logStart('deepenPopularPositions', 'deepenPopularPositionsRoute', `deepening popular positions, limit ${limit}`, level)
+  await logStart('deepenPopularPositions', 'deepenPopularPositionsRoute', `deepening popular positions, limit ${limit}, on ${engine}${engineNote ? ` (${engineNote})` : ''}`, level)
   const t0 = Date.now()
 
   const { caseSql, lowestMinReach } = popularPositionTierSql()
@@ -434,7 +512,7 @@ export async function deepenPopularPositions(opts: {
       lg_severity: 'E'
     })
     await logEnd('deepenPopularPositions', 'deepenPopularPositionsRoute', 'failed — ' + rows.error, level)
-    return { processed: 0, errors: 0, remaining: 0 }
+    return { processed: 0, errors: 0, remaining: 0, engine, engineNote }
   }
   const candidates: Array<{ posId: number; fen: string; color: string | null; targetDepth: number }> =
     rows.data.map((r: any) => ({
@@ -447,10 +525,10 @@ export async function deepenPopularPositions(opts: {
   if (candidates.length === 0) {
     await logPipelineStep({ step: 9, subStep: 'a', stepName: 'Deepen Popular Positions', pipelineType: PIPELINE_TYPE_GAMES, inputTable: 'tpos_positions', inputRecs: 0, outputTable: 'tpose_positions_eval', outputRecs: 0, durationMs: Date.now() - t0, forceNewRun: opts.forceNewRun })
     await logEnd('deepenPopularPositions', 'deepenPopularPositionsRoute', '0 processed, 0 errors, 0 remaining', level)
-    return { processed: 0, errors: 0, remaining: 0 }
+    return { processed: 0, errors: 0, remaining: 0, engine, engineNote }
   }
 
-  const sf: StockfishEngineBase = binPath ? new StockfishProcess(binPath) : new StockfishWasm()
+  const sf: StockfishEngineBase = createStockfishEngine(binPath)
   await sf.init()
 
   let processed = 0
@@ -485,7 +563,7 @@ export async function deepenPopularPositions(opts: {
   await logPipelineStep({ step: 9, subStep: 'a', stepName: 'Deepen Popular Positions', pipelineType: PIPELINE_TYPE_GAMES, inputTable: 'tpos_positions', inputRecs: candidates.length, outputTable: 'tpose_positions_eval', outputRecs: processed, durationMs: Date.now() - t0, forceNewRun: opts.forceNewRun })
   const remaining = await countRemainingPopularPositions(level)
   await logEnd('deepenPopularPositions', 'deepenPopularPositionsRoute', `${processed} processed, ${errors} errors, ${remaining} remaining`, level)
-  return { processed, errors, remaining }
+  return { processed, errors, remaining, engine, engineNote }
 }
 
 //----------------------------------------------------------------------------------
@@ -596,9 +674,10 @@ export async function countRemainingPopularPositionsByTier(level: number = 1): P
 //  final position (replayed in full via chess.js, not capped like the position-tree
 //  pipeline). Two phases: (1) reuse — an exact-FEN match against the already-evaluated
 //  position tree, free, common for games that ended within the tracked move range; (2)
-//  fresh Stockfish evaluation for whatever's left, run across multiple concurrent
-//  engine instances when using the native binary (real OS processes, genuine
-//  parallelism) — the WASM path stays single-instance since lite-single is explicitly
+//  fresh Stockfish evaluation for whatever's left, on the engine chosen by
+//  resolveStockfishEngine, run across multiple concurrent engine instances when that is
+//  the native binary (dev only; real OS processes, genuine parallelism) — the WASM path
+//  (always in production) stays single-instance since lite-single is explicitly
 //  single-threaded with no worker-thread offload, so parallel WASM instances would only
 //  interleave on one thread, not actually run concurrently.
 //
@@ -607,27 +686,31 @@ export async function countRemainingPopularPositionsByTier(level: number = 1): P
 //    opts.depth — Stockfish search depth (optional)
 //    opts.level — logging level (optional)
 //    opts.forceNewRun — true to allocate a new pipeline run id instead of joining the current run (optional)
+//    opts.engine — 'native' / 'wasm' engine request (optional; see resolveStockfishEngine)
 //
 //  Returns:
 //    processed — games evaluated
 //    reused — games whose final eval came from an existing position eval
 //    errors — games that failed
 //    remaining — games still awaiting a final eval
+//    engine — the engine actually used
+//    engineNote — set when native was requested but unavailable
 //----------------------------------------------------------------------------------
 export async function evaluateGameEndings(opts: {
   limit?:       number
   depth?:       number
   level?:       number
   forceNewRun?: boolean
-}): Promise<{ processed: number; reused: number; errors: number; remaining: number }> {
-  const binPath = process.env.STOCKFISH_PATH ?? ''
+  engine?:      string
+}): Promise<{ processed: number; reused: number; errors: number; remaining: number; engine: StockfishEngineType; engineNote: string }> {
+  const { engine, binPath, engineNote } = resolveStockfishEngine(opts.engine)
 
   const depth       = opts.depth ?? 16
   const limit       = opts.limit ?? DEFAULT_BATCH_SIZE_Player
   const level       = opts.level ?? 1
   const concurrency = binPath ? GAME_ENDINGS_CONCURRENCY_Player : 1
 
-  await logStart('evaluateGameEndings', 'evaluateGameEndingsRoute', `evaluating game endings at depth ${depth}`, level)
+  await logStart('evaluateGameEndings', 'evaluateGameEndingsRoute', `evaluating game endings at depth ${depth} on ${engine}${engineNote ? ` (${engineNote})` : ''}`, level)
   const t0 = Date.now()
 
   const games = await getGamesNeedingFinalEval(limit, level)
@@ -635,7 +718,7 @@ export async function evaluateGameEndings(opts: {
   if (games.length === 0) {
     await logPipelineStep({ step: 8, subStep: 'a', stepName: 'Evaluate Game Endings', pipelineType: PIPELINE_TYPE_GAMES, inputTable: 'tgd_gamesdecon', inputRecs: 0, outputTable: 'tgd_gamesdecon', outputRecs: 0, durationMs: Date.now() - t0, forceNewRun: opts.forceNewRun })
     await logEnd('evaluateGameEndings', 'evaluateGameEndingsRoute', '0 processed, 0 errors, 0 remaining', level)
-    return { processed: 0, reused: 0, errors: 0, remaining: 0 }
+    return { processed: 0, reused: 0, errors: 0, remaining: 0, engine, engineNote }
   }
 
   let errors = 0
@@ -750,7 +833,7 @@ export async function evaluateGameEndings(opts: {
   if (needsEval.length > 0) {
     const engineCount = Math.min(concurrency, needsEval.length)
     const engines: StockfishEngineBase[] = Array.from({ length: engineCount }, () =>
-      binPath ? new StockfishProcess(binPath) : new StockfishWasm()
+      createStockfishEngine(binPath)
     )
     await Promise.all(engines.map(e => e.init()))
 
@@ -783,7 +866,7 @@ export async function evaluateGameEndings(opts: {
   const remaining = remainingRes.ok ? parseInt(remainingRes.data[0]?.cnt ?? '0') : 0
 
   await logEnd('evaluateGameEndings', 'evaluateGameEndingsRoute', `${processed} processed (${reused} reused), ${errors} errors, ${remaining} remaining`, level)
-  return { processed, reused, errors, remaining }
+  return { processed, reused, errors, remaining, engine, engineNote }
 }
 
 //----------------------------------------------------------------------------------
