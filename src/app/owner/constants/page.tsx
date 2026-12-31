@@ -109,6 +109,11 @@ import {
   POSITION_TREE_LIMIT_Master,
   MASTER_GAMES_FOR_FEN_LIMIT,
   HISTORICAL_TIME_CLASS,
+  SNAPSHOT_EXPORT_PLIDS,
+  SNAPSHOT_EXPORT_FOLDER,
+  SNAPSHOT_EXPORT_DB_FILENAME,
+  SNAPSHOT_EXPORT_DB_VERSION,
+  SNAPSHOT_EXPORT_SCHEMA,
 } from '@/src/lib/constants'
 
 //----------------------------------------------------------------------------------
@@ -121,7 +126,7 @@ const CONSTANTS_SECTIONS: ConstantSection[] = [
     entries: [
       { name: 'INCLUDED_TIME_CLASSES_Player', value: INCLUDED_TIME_CLASSES_Player, description: 'Global fallback list of chess.com time classes included when a player has no TIME_CLASSES_Player override.', consumers: ['sync.ts: syncArchive', 'players.ts: updatePlayerRating', 'deconstruct.ts: getUndeconstructedCount, deconstructGames_Player', 'pipelineStatus.ts: refreshStep1'] },
       { name: 'DEFAULT_PLAYER', value: DEFAULT_PLAYER, description: 'Default selected player across the app.', consumers: ['players.ts: getPlayers'] },
-      { name: 'DEFAULT_DATE_FROM_Player', value: DEFAULT_DATE_FROM_Player, description: "Default 'from' date for game-history filters.", consumers: ['graph/page.tsx: GraphContent', 'GameList.tsx: GameList', 'OpeningScoreChart.tsx: OpeningScoreChart', 'TerminationChart.tsx: TerminationChart'] },
+      { name: 'DEFAULT_DATE_FROM_Player', value: DEFAULT_DATE_FROM_Player, description: "Default 'from' date for game-history filters, and the oldest games in the phone app's snapshot export.", consumers: ['exportSnapshot.ts: writeSnapshot', 'SnapshotExport.tsx (module scope)', 'graph/page.tsx: GraphContent', 'GameList.tsx: GameList', 'OpeningScoreChart.tsx: OpeningScoreChart', 'TerminationChart.tsx: TerminationChart'] },
       { name: 'DEFAULT_MIN_GAMES_Player', value: DEFAULT_MIN_GAMES_Player, description: 'Default minimum-games threshold for the Opening Score chart filter.', consumers: ['OpeningScoreChart.tsx: OpeningScoreChart'] },
       { name: 'TERMINATION_CHART_TYPES_Player', value: TERMINATION_CHART_TYPES_Player, description: 'The only termination reasons shown on the Endings chart — every other reason has too few games to be visually meaningful and is filtered out entirely, both in the SQL and the chart.', consumers: ['games.ts: getTerminationStats'] },
       { name: 'DEFAULT_GRAPH_LIMIT', value: DEFAULT_GRAPH_LIMIT, description: "Default value for the Rating Graph page's Records dropdown; 0 = All (no fetch cap).", consumers: ['graph/page.tsx: GraphContent'] },
@@ -284,6 +289,16 @@ const CONSTANTS_SECTIONS: ConstantSection[] = [
     entries: [
       { name: 'HISTORICAL_TIME_CLASS', value: HISTORICAL_TIME_CLASS, description: 'mgd_time_class value written for every game imported from a bulk historical PGN collection (e.g. World Chess Championship, Morphy games) — these predate chess.com\'s blitz/rapid/bullet time-class concept entirely.', consumers: ['importHistoricalGames.ts: deconstructHistoricalGames'] }
     ]
+  },
+  {
+    heading: 'Snapshot Export (phone app)',
+    entries: [
+      { name: 'SNAPSHOT_EXPORT_PLIDS', value: SNAPSHOT_EXPORT_PLIDS, description: 'pl_plid of the players whose data is exported: 1 stricade, 2 astarrboy.', consumers: ['exportSnapshot.ts: fetchPlayers'] },
+      { name: 'SNAPSHOT_EXPORT_FOLDER', value: SNAPSHOT_EXPORT_FOLDER, description: 'Folder inside the project (not in git) the snapshot file is written to.', consumers: ['exportSnapshot.ts: writeSnapshot', 'SnapshotExport.tsx (module scope)'] },
+      { name: 'SNAPSHOT_EXPORT_DB_FILENAME', value: SNAPSHOT_EXPORT_DB_FILENAME, description: 'Name of the SQLite snapshot file, on this PC and in R2.', consumers: ['exportSnapshot.ts: writeSnapshot', 'SnapshotExport.tsx (module scope)'] },
+      { name: 'SNAPSHOT_EXPORT_DB_VERSION', value: SNAPSHOT_EXPORT_DB_VERSION, description: 'Snapshot file format version (texp_export.exp_version), checked by the phone app; raise it only together with the app.', consumers: ['writeSnapshotDb.ts: writeSnapshotDb'] },
+      { name: 'SNAPSHOT_EXPORT_SCHEMA', value: SNAPSHOT_EXPORT_SCHEMA, description: "The exported tables and the SQL that creates them: an exact copy of SCHEMA_STEPS in rs7-chess-native's src/constants.ts. A step added there must be added here, or the app refuses the file.", consumers: ['writeSnapshotDb.ts: writeSnapshotDb', 'writeSnapshotDb.ts: snapshotColumns', 'SnapshotExport.tsx (module scope)'] }
+    ]
   }
 ]
 
@@ -370,7 +385,13 @@ const FUNCTION_DESCRIPTIONS: Record<string, string> = {
   'owner/pipelinemastergames/page.tsx: PipelineMasterGamesPage': 'Owner pipeline page for the master-games position database (sync, deconstruct, build tree), for one or more selected master players and a chosen year.',
   'MasterGameList.tsx: MasterGameList': 'Browsable/filterable list of synced master players\' games (own route, /mastergames) — local filter state only, no player-select filter yet, rows not clickable.',
   'masterGamesList.ts: fetchFilteredMasterGames, getMasterGamesPageCount': 'Fetches a filtered, paginated page of master games from tmgd_gamesdecon, and the matching total page count.',
-  'MasterGamesDbPanel.tsx: MasterGamesDbPanel': 'Server-side paginated list of synced master games reaching an exact FEN, with a server-side Move filter.'
+  'MasterGamesDbPanel.tsx: MasterGamesDbPanel': 'Server-side paginated list of synced master games reaching an exact FEN, with a server-side Move filter.',
+  'exportSnapshot.ts: exportSnapshot': 'Server action behind the Owner Snapshot Export tab — checks it is running locally, then writes the phone app\'s SQLite file.',
+  'exportSnapshot.ts: writeSnapshot': 'Reads the exported tables one by one and builds the .db under a temporary name, renamed when complete.',
+  'exportSnapshot.ts: fetchPlayers': 'Looks up pl_player for each exported pl_plid, stopping if one is missing.',
+  'writeSnapshotDb.ts: writeSnapshotDb': 'Writes the exported tables to a new SQLite file with the phone app\'s own schema, then checks every position is there.',
+  'writeSnapshotDb.ts: snapshotColumns': 'Lists the columns of each exported table, in order, from the phone app\'s schema.',
+  'SnapshotExport.tsx (module scope)': 'Help text of the Owner Snapshot Export tab.'
 }
 
 export default function ConstantsPage() {
@@ -380,13 +401,13 @@ export default function ConstantsPage() {
       entries: [
         { name: 'POSTGRES_URL', value: process.env.POSTGRES_URL, description: 'Full Postgres connection string — the only DB var actually read by the app.', consumers: ['rs7-shared/src/tables/db.ts', 'rs7-shared/next.config.mjs', 'lib/sync-games.ts', 'lib/deconstruct-games.ts'] },
         { name: 'POSTGRES_URL1', value: process.env.POSTGRES_URL1, description: 'Secondary Postgres connection string — the master-games position database, routed via xrtg_routing (see CONSUMING_PROJECTS.md §2a). Not read directly by app code; resolved automatically by table_ functions per-table.', consumers: ['rs7-shared/src/tables/db.ts'] },
-        { name: 'POSTGRES_DATABASE_LOCATION', value: process.env.POSTGRES_DATABASE_LOCATION, description: 'Human-readable environment label (local/dev/prod) shown in the app header.', consumers: ['src/app/layout.tsx'] }
+        { name: 'POSTGRES_DATABASE_LOCATION', value: process.env.POSTGRES_DATABASE_LOCATION, description: 'Human-readable environment label (local/dev/prod) shown in the app header and in the snapshot export result.', consumers: ['src/app/layout.tsx', 'exportSnapshot.ts: exportSnapshot'] }
       ]
     },
     {
       heading: 'Application Environment',
       entries: [
-        { name: 'NEXT_PUBLIC_APPENV_ISDEV', value: process.env.NEXT_PUBLIC_APPENV_ISDEV, description: 'Marks this environment as dev; read by the app header/layout, and required (true) before the server-side evaluation steps may use the native Stockfish binary.', consumers: ['src/app/layout.tsx', 'enrichPositionsStockfish.ts: nativeStockfishPath'] },
+        { name: 'NEXT_PUBLIC_APPENV_ISDEV', value: process.env.NEXT_PUBLIC_APPENV_ISDEV, description: 'Marks this environment as dev; read by the app header/layout, and required (true) before the server-side evaluation steps may use the native Stockfish binary, and before the snapshot export may run.', consumers: ['src/app/layout.tsx', 'enrichPositionsStockfish.ts: nativeStockfishPath', 'exportSnapshot.ts: exportSnapshot'] },
         { name: 'NEXT_PUBLIC_APPENV_DBHANDLER', value: process.env.NEXT_PUBLIC_APPENV_DBHANDLER, description: 'Selects the DB connection handler in rs7-shared.', consumers: ['rs7-shared/src/tables/db.ts'] },
         { name: 'NEXT_PUBLIC_APPENV_LOG_I', value: process.env.NEXT_PUBLIC_APPENV_LOG_I, description: 'Enables/disables Info-level logging.', consumers: ['rs7-shared/src/tables/tableGeneric/write_logging.ts'] },
         { name: 'NEXT_PUBLIC_APPENV_LOG_D', value: process.env.NEXT_PUBLIC_APPENV_LOG_D, description: 'Enables/disables Debug-level logging.', consumers: ['rs7-shared/src/tables/tableGeneric/write_logging.ts'] },

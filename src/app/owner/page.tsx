@@ -2,7 +2,10 @@
 //  1) DESCRIPTION
 //    Page — /owner. Tab shell (via rs7-shared's OwnerPage) hosting Logging, Cache, a nested
 //    Pipeline tab (Players/Masters/FIDE tool-launcher panels + Pipeline Log), Dataflow, Constants,
-//    Session Storage, and Routing Maintenance.
+//    Session Storage, Routing Maintenance, and Snapshot Export.
+//
+//  3) CHANGE HISTORY
+//    2027-01-01 — Snapshot Export tab added
 //==================================================================================================
 
 import Link from 'next/link'
@@ -14,6 +17,7 @@ import ConstantsPage from './constants/page'
 import OwnerTableSessionStorage from 'rs7-shared/OwnerTableSessionStorage'
 import OwnerRoutingMaintenance from 'rs7-shared/OwnerRoutingMaintenance'
 import PipelineLogTable from '@/src/ui/analysis/PipelineLogTable'
+import SnapshotExport from '@/src/ui/owner/snapshotExport/SnapshotExport'
 
 const TOOLS_PLAYERS = [
   { href: '/owner/pipelinegames', label: 'Pipeline (Games)', description: 'Step-by-step control panel for the chess game analysis pipeline (sync, build tree, evaluate) — includes Run All and per-job status.', step: '▶' }
@@ -53,7 +57,8 @@ export default function Page() {
         { label: 'Dataflow', content: <div className='p-6 md:p-8'><DataflowTabs /></div> },
         { label: 'Constants', content: <ConstantsPage /> },
         { label: 'Session Storage', content: <OwnerTableSessionStorage /> },
-        { label: 'Routing Maintenance', content: <OwnerRoutingMaintenance /> }
+        { label: 'Routing Maintenance', content: <OwnerRoutingMaintenance /> },
+        { label: 'Snapshot Export', content: <SnapshotExport /> }
       ]}
     />
   )

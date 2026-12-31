@@ -234,3 +234,114 @@ export const POSITION_BOARD_SIZE_PX = '400px'
 //  Session Storage
 //----------------------------------------------------------------------------------
 export const SESSION_STORAGE_PREFIX = 'rs7_chess_'
+
+//----------------------------------------------------------------------------------
+//  Snapshot Export (/owner Snapshot Export tab) — the SQLite file the phone app downloads and then
+//  uses as its own database. Its games start at DEFAULT_DATE_FROM_Player (top of this file).
+//    SNAPSHOT_EXPORT_PLIDS             — pl_plid of the exported players: 1 stricade, 2 astarrboy
+//    SNAPSHOT_EXPORT_FOLDER            — inside the project, not in git
+//    SNAPSHOT_EXPORT_DB_VERSION        — file format version (texp_export.exp_version); raise it
+//                                        only together with the app
+//    SNAPSHOT_EXPORT_SCHEMA            — the exported tables: an exact copy of SCHEMA_STEPS in
+//                                        rs7-chess-native's src/constants.ts, in the same order.
+//                                        A step added there must be added here: the app refuses a
+//                                        file with a different number of steps
+//----------------------------------------------------------------------------------
+export const SNAPSHOT_EXPORT_PLIDS = [1, 2]
+export const SNAPSHOT_EXPORT_FOLDER = 'exported_data'
+export const SNAPSHOT_EXPORT_DB_FILENAME = 'rs7-chess-snapshot.db'
+export const SNAPSHOT_EXPORT_DB_VERSION = 1
+export const SNAPSHOT_EXPORT_SCHEMA: { table: string; sql: string }[] = [
+  {
+    table: 'tgd_gamesdecon',
+    sql: `CREATE TABLE tgd_gamesdecon (
+      gd_gdid INTEGER PRIMARY KEY AUTOINCREMENT,
+      gd_white_username TEXT NOT NULL,
+      gd_black_username TEXT NOT NULL,
+      gd_white_rating INTEGER NOT NULL,
+      gd_black_rating INTEGER NOT NULL,
+      gd_player TEXT NOT NULL,
+      gd_player_color TEXT NOT NULL,
+      gd_player_result TEXT NOT NULL,
+      gd_opponent_username TEXT NOT NULL,
+      gd_opponent_rating INTEGER NOT NULL,
+      gd_time_class TEXT NOT NULL,
+      gd_time_control TEXT,
+      gd_is_rated INTEGER DEFAULT 1 NOT NULL,
+      gd_termination TEXT,
+      gd_end_time INTEGER NOT NULL,
+      gd_eco_code TEXT,
+      gd_opening_name TEXT,
+      gd_game_url TEXT,
+      gd_opening_moves TEXT,
+      gd_pgn TEXT,
+      gd_chesscom_uuid TEXT,
+      gd_positions_purged INTEGER DEFAULT 0 NOT NULL,
+      gd_final_eval INTEGER
+    );
+    CREATE UNIQUE INDEX idx_tgd_chesscom_uuid ON tgd_gamesdecon (gd_chesscom_uuid);
+    CREATE INDEX idx_tgd_eco ON tgd_gamesdecon (gd_eco_code);
+    CREATE INDEX idx_tgd_end_time ON tgd_gamesdecon (gd_end_time DESC);
+    CREATE INDEX idx_tgd_opponent ON tgd_gamesdecon (gd_opponent_username);
+    CREATE INDEX idx_tgd_player ON tgd_gamesdecon (gd_player);
+    CREATE INDEX idx_tgd_result ON tgd_gamesdecon (gd_player_result);
+    CREATE INDEX idx_tgd_time_class ON tgd_gamesdecon (gd_time_class)`
+  },
+  {
+    table: 'tgam_game_positions',
+    sql: `CREATE TABLE tgam_game_positions (
+      gam_gamid INTEGER PRIMARY KEY AUTOINCREMENT,
+      gam_move_played TEXT NOT NULL,
+      gam_move_uci TEXT,
+      gam_move_num INTEGER,
+      gam_cp_change INTEGER,
+      gam_pos_id INTEGER,
+      gam_gdid INTEGER,
+      gam_resulting_pos_id INTEGER,
+      gam_pos_fen TEXT,
+      gam_resulting_fen TEXT
+    );
+    CREATE INDEX idx_tgam_gdid ON tgam_game_positions (gam_gdid);
+    CREATE INDEX idx_tgam_pos_id ON tgam_game_positions (gam_pos_id);
+    CREATE INDEX idx_tgam_resulting_pos_id ON tgam_game_positions (gam_resulting_pos_id)`
+  },
+  {
+    table: 'tpos_positions',
+    sql: `CREATE TABLE tpos_positions (
+      pos_id INTEGER PRIMARY KEY AUTOINCREMENT,
+      pos_fen TEXT NOT NULL UNIQUE,
+      pos_reached INTEGER DEFAULT 0,
+      pos_color TEXT,
+      pos_move_num INTEGER
+    );
+    CREATE INDEX idx_tpos_move_num ON tpos_positions (pos_move_num);
+    CREATE INDEX idx_tpos_reached ON tpos_positions (pos_reached DESC)`
+  },
+  {
+    table: 'tpose_positions_eval',
+    sql: `CREATE TABLE tpose_positions_eval (
+      pose_pos_id INTEGER NOT NULL PRIMARY KEY,
+      pose_cp INTEGER,
+      pose_depth INTEGER,
+      pose_best_move TEXT
+    )`
+  },
+  {
+    table: 'tgev_game_evals',
+    sql: `CREATE TABLE tgev_game_evals (
+      gev_gevid INTEGER PRIMARY KEY AUTOINCREMENT,
+      gev_gdid INTEGER NOT NULL,
+      gev_ply INTEGER NOT NULL,
+      gev_san TEXT NOT NULL,
+      gev_fen_after TEXT NOT NULL,
+      gev_cp INTEGER,
+      gev_best_move TEXT,
+      gev_best_move_san TEXT,
+      gev_best_line TEXT,
+      gev_depth INTEGER,
+      gev_cp_change INTEGER,
+      UNIQUE (gev_gdid, gev_ply)
+    );
+    CREATE INDEX idx_tgev_gdid ON tgev_game_evals (gev_gdid)`
+  }
+]
